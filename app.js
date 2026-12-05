@@ -15,7 +15,7 @@ const CHUNK = 18; // 한 번에 보낼 데이터 바이트 (BLE 기본 MTU 23 - 
 // developers.kakao.com 에서 앱을 만들고 "JavaScript 키"를 여기에 넣는다.
 // 플랫폼 → Web → 사이트 도메인에 GitHub Pages 주소(https://아이디.github.io)를 꼭 등록할 것.
 // REST API 키는 넣지 말 것 (웹페이지에 그대로 보임)
-const KAKAO_JS_KEY = "";
+const KAKAO_JS_KEY = "255114f25a69433e4b4ae8f35fd5fed3";
 const POSTCODE_SDK = "https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js";
 
 const $ = (id) => document.getElementById(id);
