@@ -18,6 +18,16 @@ const CHUNK = 18; // 한 번에 보낼 데이터 바이트 (BLE 기본 MTU 23 - 
 const KAKAO_JS_KEY = "255114f25a69433e4b4ae8f35fd5fed3";
 const POSTCODE_SDK = "https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js";
 
+// ---- ODsay LAB (대중교통 길찾기) ----
+// lab.odsay.com 애플리케이션 "키링", 플랫폼 URI = lamplit-tinker09.github.io (이 도메인에서만 동작)
+// Basic 요금제: 하루 30건 무료. 넘으면 막히기만 하고 돈은 안 나감 (Flex 후불 요금제는 신청하지 말 것)
+const ODSAY_KEY = "vi8dYgEM9l7bP2h4ubINkuxaN0JoCFbJXxiNtWYpofo";
+const ODSAY_URL = "https://api.odsay.com/v1/api/searchPubTransPathT";
+const TRIP_CACHE_MS = 5 * 60 * 1000;  // 5분 안에
+const TRIP_CACHE_M = 200;             // 200m 안에서 다시 조회하면 저장한 결과 재사용
+const ODSAY_DAILY = 30;
+const ODSAY_WARN = 25;
+
 const $ = (id) => document.getElementById(id);
 let device = null;
 let rxChar = null;
@@ -169,10 +179,84 @@ async function getHomeTrip(home, useMock) {
   }
   const dest = requireHomeCoords(home);
   const pos = await getPosition();
-  // TODO: 길찾기 API (ODsay / TMAP 대중교통) 연결 — 대중교통 경로의 "총 소요시간"
-  //   입력: 출발 pos.lat, pos.lng → 도착 dest.lat, dest.lng
-  //   출력: { mins: 걸리는 분, arrive: 도착 예정 epoch 초, sub: "노선 요약" }
-  throw new Error("실제 길찾기 API 미연결");
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  // 5분 안에, 200m 안에서, 같은 집으로 다시 조회 → API 안 부르고 저장한 결과 재사용 (하루 30건 아끼기)
+  const cache = store.get("tripCache", null);
+  if (cache && Date.now() - cache.at < TRIP_CACHE_MS
+      && distM(pos, cache.from) < TRIP_CACHE_M
+      && cache.to.lat === dest.lat && cache.to.lng === dest.lng) {
+    tripNote = "방금 조회한 결과 재사용";
+    return { mins: cache.mins, arrive: nowSec + cache.mins * 60, sub: cache.sub };
+  }
+
+  const trip = await odsayTrip(pos, dest);
+  store.set("tripCache", { at: Date.now(), from: pos, to: dest, mins: trip.mins, sub: trip.sub });
+  return { mins: trip.mins, arrive: nowSec + trip.mins * 60, sub: trip.sub };
+}
+
+// 두 좌표 사이 거리 (m, 대략)
+function distM(a, b) {
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
+  return Math.sqrt(dLat * dLat + dLng * dLng) * R;
+}
+
+// 오늘 ODsay를 몇 번 불렀는지 (이 폰 브라우저 기준)
+let tripNote = "";  // 상태 줄에 덧붙일 말
+function odsayCount(add) {
+  const today = new Date().toLocaleDateString("ko-KR");
+  let c = store.get("odsayCount", null);
+  if (!c || c.day !== today) c = { day: today, n: 0 };
+  c.n += add;
+  store.set("odsayCount", c);
+  return c.n;
+}
+
+// ODsay 대중교통 길찾기 → 가장 빠른 경로 { mins, sub }
+async function odsayTrip(from, to) {
+  const used = odsayCount(1);
+  tripNote = `ODsay 오늘 ${used}/${ODSAY_DAILY}` + (used >= ODSAY_WARN ? " · 한도 거의 다 씀" : "");
+  const q = new URLSearchParams({
+    SX: from.lng, SY: from.lat,  // X = 경도, Y = 위도
+    EX: to.lng,   EY: to.lat,
+    apiKey: ODSAY_KEY,
+  });
+  let data;
+  try {
+    const res = await fetch(`${ODSAY_URL}?${q}`);
+    data = await res.json();
+  } catch (e) {
+    throw new Error("길찾기 서버에 연결 못 함 (" + e.message + ")");
+  }
+  if (data.error) {
+    const err = Array.isArray(data.error) ? data.error[0] : data.error;
+    const code = String(err?.code ?? "");
+    if (code === "-98") throw new Error("집 근처예요 (700m 이내라 대중교통 경로 없음)");
+    throw new Error(`길찾기 오류 ${code}: ${err?.msg || err?.message || "알 수 없음"}`);
+  }
+  const paths = data.result?.path;
+  if (!paths?.length) throw new Error("대중교통 경로를 찾지 못했어요");
+  const best = paths.reduce((a, b) => (b.info.totalTime < a.info.totalTime ? b : a));
+  return { mins: best.info.totalTime, sub: routeSummary(best) };
+}
+
+// 경로 → "2호선 → 신분당선 · 환승 1회" 같은 요약
+function routeSummary(path) {
+  const legs = [];
+  for (const s of path.subPath || []) {
+    if (s.trafficType === 3) continue;  // 3 = 걷기
+    const lane = s.lane?.[0] || {};
+    let name;
+    if (s.trafficType === 1) name = String(lane.name || "지하철").replace(/^(수도권|서울|부산|대구|광주|대전)\s*/, "");
+    else if (s.trafficType === 2) name = "버스 " + (lane.busNo || "");
+    else name = lane.name || lane.busNo || "기타";
+    legs.push(name.trim());
+  }
+  if (!legs.length) return "걸어서 가기";
+  const transfers = legs.length - 1;
+  return legs.join(" → ") + (transfers ? ` · 환승 ${transfers}회` : " · 환승 없음");
 }
 
 async function getParcelStatus(p, useMock) {
@@ -206,10 +290,11 @@ async function buildPayload() {
   const home = getHomePlace();
   const payload = { now: Math.floor(Date.now() / 1000), home: null, parcels: [] };
 
+  tripNote = "";
   try {
     payload.home = await getHomeTrip(home, useMock);
   } catch (e) {
-    setStatus("집까지 조회 실패: " + e.message);
+    tripNote = "집까지 조회 실패: " + e.message + (tripNote ? ` (${tripNote})` : "");
   }
 
   let list = store.get("parcels", []);
@@ -389,7 +474,7 @@ async function refreshAndSend() {
     setStatus("전송 중…");
     const n = await sendJson(payload);
     $("log").textContent = JSON.stringify(payload, null, 2);
-    setStatus(`전송 완료 (${n} bytes) · ${new Date().toLocaleTimeString("ko-KR")}`);
+    setStatus(`전송 완료 (${n} bytes) · ${new Date().toLocaleTimeString("ko-KR")}` + (tripNote ? ` · ${tripNote}` : ""));
   } catch (e) {
     setStatus("전송 실패: " + e.message);
   } finally {
