@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>키링 컨트롤</title>
+  <style>
+    :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#e8eaf0; --sub:#9aa3b2; --accent:#4cc9f0; --ok:#4ade80; --warn:#facc15; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui, -apple-system, "Noto Sans KR", sans-serif; }
+    main { max-width:520px; margin:0 auto; padding:16px; }
+    h1 { font-size:20px; margin:4px 0 12px; }
+    h2 { font-size:15px; margin:0 0 10px; color:var(--sub); font-weight:600; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+    .row { display:flex; gap:8px; align-items:center; }
+    .row > * { flex:1; }
+    button { background:var(--accent); color:#000; border:0; border-radius:10px; padding:12px; font-size:15px; font-weight:600; }
+    button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+    button:disabled { opacity:.4; }
+    input, select { width:100%; background:#0b0d11; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:15px; }
+    label { font-size:13px; color:var(--sub); display:block; margin:8px 0 4px; }
+    .status { font-size:14px; color:var(--sub); }
+    .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#555; margin-right:6px; }
+    .dot.on { background:var(--ok); }
+    ul { list-style:none; padding:0; margin:8px 0 0; }
+    li { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-top:1px solid var(--line); font-size:14px; }
+    li small { color:var(--sub); display:block; }
+    li button { flex:0 0 auto; padding:6px 10px; font-size:13px; }
+    pre { background:#0b0d11; border-radius:8px; padding:10px; font-size:12px; overflow:auto; max-height:220px; color:var(--sub); white-space:pre-wrap; word-break:break-all; }
+    .check { display:flex; gap:8px; align-items:center; font-size:14px; margin-top:10px; }
+    .check input { width:auto; }
+    .postcode { margin-top:10px; border:1px solid var(--line); border-radius:10px; padding:8px; background:#0b0d11; }
+    .postcode[hidden] { display:none; }
+    a { color:var(--accent); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>🔑 키링 컨트롤</h1>
+
+  <div class="card">
+    <div class="status"><span id="dot" class="dot"></span><span id="status">연결 안 됨</span></div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnConnect">키링 연결</button>
+      <button id="btnSend" disabled>새로고침 → 전송</button>
+    </div>
+    <label class="check"><input type="checkbox" id="useMock" checked> 목업 데이터 사용 (API 없이 테스트)</label>
+  </div>
+
+  <div class="card">
+    <h2>🏠 집 (집까지의 도착지)</h2>
+    <div class="row">
+      <input id="homeAddr" readonly placeholder="주소 검색을 눌러 집 주소를 고르세요">
+      <button id="btnAddr" class="ghost" style="flex:0 0 96px">주소 검색</button>
+    </div>
+    <div id="postcodeLayer" class="postcode" hidden>
+      <div class="row" style="justify-content:space-between; margin-bottom:6px">
+        <span class="status">주소를 검색해서 고르세요</span>
+        <button id="btnAddrClose" class="ghost" style="flex:0 0 auto; padding:6px 10px; font-size:13px">닫기</button>
+      </div>
+      <div id="postcodeBox" style="height:420px"></div>
+    </div>
+    <div id="homeGeo" class="status" style="margin-top:8px">아직 등록 안 됨</div>
+    <div class="status" style="margin-top:4px; font-size:12px">주소와 좌표는 이 폰 브라우저에만 저장돼요. 키링으로는 보내지 않아요.</div>
+  </div>
+
+  <div class="card">
+    <h2>📦 택배</h2>
+    <div class="row">
+      <select id="carrier">
+        <option>CJ대한통운</option>
+        <option>한진택배</option>
+        <option>롯데택배</option>
+        <option>우체국택배</option>
+        <option>로젠택배</option>
+        <option>쿠팡</option>
+      </select>
+      <input id="invoice" inputmode="numeric" placeholder="운송장 번호">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="memo" placeholder="메모 (예: 겨울 패딩)">
+      <button id="btnAdd" class="ghost" style="flex:0 0 80px">추가</button>
+    </div>
+    <ul id="parcelList"></ul>
+  </div>
+
+  <div class="card">
+    <h2>마지막 전송 데이터</h2>
+    <pre id="log">아직 없음</pre>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
